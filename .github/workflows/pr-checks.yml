@@ -1,12 +1,12 @@
-# Checks every PR into dev-local (Dependabot's included) before it can be merged.
+# Checks every PR (Dependabot's and stacked ones included) before it can be merged.
 # The job names below are required status checks in the "dev-local-checks" ruleset:
 # renaming a job means updating the ruleset, or every PR stays blocked.
 name: PR checks
 
 on:
+  # No branch filter: a stacked PR targets another PR's branch and needs the checks too.
   pull_request:
-    branches: [dev-local]
-    # edited: a PR retargeted to dev-local must get the checks too
+    # edited: a retargeted PR must be checked against its new base
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 
@@ -20,7 +20,7 @@ permissions:
 jobs:
   # Composer deps incl. dev: does the app boot, and do the tests that pass on
   # dev-local still pass? Failures listed in tests/ci-known-failures.txt
-  # (external services) don't block.
+  # (external services) don't block; a newly skipped or missing test does.
   tests:
     name: tests
     runs-on: ubuntu-latest
@@ -53,6 +53,15 @@ jobs:
 
       - name: Install composer dependencies
         run: composer install --no-interaction --no-progress --prefer-dist
+
+      # ComposeAgentService validates Mermaid diagrams with a Node script.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       # No .env, no MySQL/Redis: the default cache store is the database.
       - name: Boot checks
@@ -107,7 +116,7 @@ jobs:
           fi
 
       - name: Compare against known failures
-        run: python3 -I .github/scripts/check-known-failures.py build/junit.xml tests/ci-known-failures.txt
+        run: python3 -I .github/scripts/check-known-failures.py build/junit.xml tests/ci-known-failures.txt tests/ci-known-skips.txt
 
       - name: Upload test reports
         if: failure()
