@@ -1,0 +1,11 @@
+# Tests that are skipped in CI on purpose (external services, missing audio files).
+# .github/workflows/pr-checks.yml fails a PR that skips any other test, or that runs fewer
+# tests than the number below. Adjust both only when that is intended.
+# min-tests: 917
+Tests\E2E\GemmaChatTemplateProbeTest::test_probe
+Tests\E2E\GemmaChatTemplateProbeTest::test_probe_with_history
+Tests\E2E\GemmaChatTemplateProbeTest::test_streamed_loop
+Tests\E2E\GemmaChatTemplateProbeTest::test_system_role_weight
+Tests\Feature\AiModelProviderInfoTest::test_home_controller_returns_models_with_provider_info
+Tests\Feature\CustomSpeachesDiarizationTest::test_real_diarization_long_file_timing
+Tests\Feature\DiarizationIntegrationTest::test_transcribe_and_diarize
