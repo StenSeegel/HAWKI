@@ -7,7 +7,7 @@
         "build": "vite build"
     },
     "devDependencies": {
-        "concurrently": "^9.2.1",
+        "concurrently": "^9.2.5",
         "laravel-echo": "^2.2.4",
         "laravel-vite-plugin": "^2.0.1",
         "pusher-js": "^8.4.0",
