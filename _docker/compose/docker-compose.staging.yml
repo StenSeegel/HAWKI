@@ -492,7 +492,8 @@ services:
         env_file:
             - ../env/.env
         volumes:
-            - redis_data:/root/redis
+            # The image stores its files in /data; queued mails live there.
+            - redis_data:/data
         environment:
             REDIS_PASSWORD: ${REDIS_PASSWORD:-password}
             REDIS_PORT: ${REDIS_PORT:-6379}
@@ -503,10 +504,12 @@ services:
         # with REDIS_PASSWORD from .env. `$$VAR` is escaped so compose hands the
         # literal name to the container shell, which resolves it from the
         # environment above — the secret stays out of the rendered config.
+        # appendonly: a crash costs about the last second of writes instead of
+        # everything since the last snapshot (up to an hour).
         command:
             - sh
             - -c
-            - exec redis-server --requirepass "$$REDIS_PASSWORD" --databases "$${REDIS_DATABASES:-16}"
+            - exec redis-server --requirepass "$$REDIS_PASSWORD" --databases "$${REDIS_DATABASES:-16}" --appendonly yes
         healthcheck:
             test: [ "CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG" ]
             interval: 10s
