@@ -55,6 +55,7 @@ const config = {
                     sidebarPath: require.resolve('./sidebars-docs.js'),
                     editUrl: editUrl
                 },
+                blog: false,
                 theme: {
                     customCss: require.resolve('./custom.css')
                 }
