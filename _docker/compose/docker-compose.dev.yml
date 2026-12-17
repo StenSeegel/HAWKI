@@ -406,7 +406,7 @@ services:
     # a different Redis major on the next pull.
     redis:
         container_name: ${PROJECT_NAME}-redis
-        image: redis:8.10.1
+        image: redis:8.10.5
         restart: always
         env_file:
             - ../env/.env
