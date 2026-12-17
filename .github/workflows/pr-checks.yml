@@ -25,6 +25,11 @@ jobs:
     name: tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # config/app.php defaults to 'CET', which Ubuntu 24.04's PHP (system tzdata,
+      # legacy zones split out into tzdata-legacy) rejects. The Docker image bundles
+      # its own timezone DB; deployments set Europe/Berlin like .env.example.
+      APP_TIMEZONE: Europe/Berlin
     steps:
       - uses: actions/checkout@v4
 
