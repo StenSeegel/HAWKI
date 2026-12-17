@@ -329,7 +329,7 @@ services:
     # nginx at /drawio/, so no diagram ever leaves this host. draw.io is a
     # client-side app; the container is only a static server for it.
     drawio:
-        image: jgraph/drawio:28.2.5
+        image: jgraph/drawio:28.2.9
         container_name: ${PROJECT_NAME}-drawio
         restart: always
         environment:
