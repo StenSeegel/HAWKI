@@ -1,0 +1,114 @@
+# Dependabot version updates for the HAWKI fork.
+# PRs target the default branch dev-local; promote with `git push origin dev-local:staging`.
+version: 2
+
+updates:
+  # Base images in the root Dockerfile (php, node). Patch bumps only:
+  # minor/major PHP or Node upgrades are deliberate migrations, not Dependabot PRs.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: daily
+      time: "16:00"
+      timezone: Europe/Berlin
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    commit-message:
+      prefix: "fix(docker)"
+
+  # Sidecar base images (python:3.12-slim)
+  - package-ecosystem: docker
+    directories:
+      - /_docker/page-render
+      - /_docker/realtime-bridge
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Berlin
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    groups:
+      sidecar-images:
+        patterns: ["*"]
+    commit-message:
+      prefix: "fix(docker)"
+
+  # Service images pinned in compose (nginx, redis, mysql, coturn, drawio, file-converter).
+  # :latest tags are skipped by Dependabot.
+  - package-ecosystem: docker-compose
+    directory: /_docker/compose
+    schedule:
+      interval: daily
+      time: "16:00"
+      timezone: Europe/Berlin
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    commit-message:
+      prefix: "fix(docker)"
+
+  # Sidecar Python deps
+  - package-ecosystem: pip
+    directories:
+      - /_docker/page-render
+      - /_docker/realtime-bridge
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Berlin
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      sidecar-python:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
+
+  # App deps: composer + npm. Weekly, grouped, so a fork of upstream HAWKI
+  # does not drown in single-package PRs.
+  - package-ecosystem: composer
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Berlin
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      composer-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Berlin
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      npm-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: Europe/Berlin
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(ci)"
