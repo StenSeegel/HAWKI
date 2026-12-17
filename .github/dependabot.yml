@@ -83,6 +83,11 @@ updates:
       composer-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+      # Security updates ignore groups without applies-to and open one PR per
+      # vulnerable package; this bundles them into one PR.
+      composer-security:
+        applies-to: security-updates
+        patterns: ["*"]
     commit-message:
       prefix: "chore(deps)"
 
@@ -99,6 +104,9 @@ updates:
       npm-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
     commit-message:
       prefix: "chore(deps)"
 
