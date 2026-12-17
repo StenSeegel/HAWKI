@@ -139,4 +139,16 @@ class ModuleImportMapTest extends TestCase
         }
         $this->assertSame([], $offenders, 'the import map versions modules; specifiers must not carry ?v=');
     }
+
+    public function test_the_editor_uses_the_katex_version_of_the_bundled_stylesheet(): void
+    {
+        $lock = json_decode(file_get_contents(base_path('package-lock.json')), true, 512, JSON_THROW_ON_ERROR);
+        $version = $lock['packages']['node_modules/katex']['version'];
+
+        $this->assertStringEndsWith(
+            '?deps=katex@' . $version,
+            ModuleImportMap::CDN_PACKAGES['@tiptap/extension-mathematics'],
+            'Update the KaTeX pin in ModuleImportMap together with the katex npm package.'
+        );
+    }
 }
