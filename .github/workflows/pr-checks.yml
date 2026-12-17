@@ -1,0 +1,244 @@
+# Checks every PR into dev-local (Dependabot's included) before it can be merged.
+# The job names below are required status checks in the "dev-local-checks" ruleset:
+# renaming a job means updating the ruleset, or every PR stays blocked.
+name: PR checks
+
+on:
+  pull_request:
+    branches: [dev-local]
+    # edited: a PR retargeted to dev-local must get the checks too
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Composer deps incl. dev: does the app boot, and do the tests that pass on
+  # dev-local still pass? Failures listed in tests/ci-known-failures.txt
+  # (external services) don't block.
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # config/app.php defaults to 'CET', which Ubuntu 24.04's PHP (system tzdata,
+      # legacy zones split out into tzdata-legacy) rejects. The Docker image bundles
+      # its own timezone DB; deployments set Europe/Berlin like .env.example.
+      APP_TIMEZONE: Europe/Berlin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: apcu, bcmath, bz2, exif, gd, intl, ldap, pcntl, pdo_sqlite, redis, zip
+          ini-values: memory_limit=1G
+          coverage: none
+          tools: composer:v2
+
+      - name: Composer cache dir
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
+
+      - name: Install composer dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      # No .env, no MySQL/Redis: the default cache store is the database.
+      - name: Boot checks
+        env:
+          APP_ENV: production
+          LOG_CHANNEL: stderr
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+        run: |
+          export APP_KEY="base64:$(openssl rand -base64 32)"
+          php artisan about --only=environment
+          php artisan config:cache
+          php artisan route:cache
+          php artisan route:list --json > /dev/null
+          php artisan view:cache
+          php artisan event:cache
+          php artisan config:clear
+          php artisan route:clear
+          php artisan view:clear
+          php artisan event:clear
+
+      # Runs in a network namespace without any network: tests that call live
+      # services (Speaches, MCP, providers - via Http or raw curl) fail at once
+      # instead of hanging on 120-300 s timeouts, exactly as in the baseline.
+      # Exit 1/2 = test failures/errors, judged against the baseline in the next
+      # step. Anything else, or a runner-level PHPUnit error/warning (e.g. a broken
+      # data provider whose tests never reach the JUnit report), fails here.
+      - name: PHPUnit (no network)
+        run: |
+          mkdir -p build
+          rc=0
+          sudo unshare --net -- sudo -u "$(id -un)" env "PATH=$PATH" \
+            php vendor/bin/phpunit --no-progress --log-junit build/junit.xml \
+              --log-events-text build/phpunit.events > build/phpunit.log 2>&1 || rc=$?
+          tail -n 5 build/phpunit.log
+          if [ "$rc" -gt 2 ]; then
+            echo "::error::PHPUnit exited with $rc"; exit 1
+          fi
+          runner_problems='^There (was|were) [0-9]+ PHPUnit (errors?|test runner warnings?):$'
+          if grep -Eq "$runner_problems" build/phpunit.log; then
+            echo "::error::PHPUnit reported runner errors or warnings"
+            grep -E -A8 "$runner_problems" build/phpunit.log
+            exit 1
+          fi
+          # setUpBeforeClass/tearDownAfterClass errors never reach the JUnit report
+          [ -s build/phpunit.events ] || { echo "::error::PHPUnit wrote no events log"; exit 1; }
+          class_hooks='^(Before First|After Last) Test Method Errored \('
+          if grep -Eq "$class_hooks" build/phpunit.events; then
+            echo "::error::A class-level test hook errored"
+            grep -E "$class_hooks" build/phpunit.events
+            exit 1
+          fi
+
+      - name: Compare against known failures
+        run: python3 -I .github/scripts/check-known-failures.py build/junit.xml tests/ci-known-failures.txt
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phpunit
+          path: build/
+          retention-days: 7
+
+  # The image exactly as staging/prod get it (target app_staging, staging
+  # frontend profile), not pushed. Catches base-image bumps (PHP, Debian),
+  # missing extensions, broken npm/Vite builds and composer --no-dev installs.
+  image:
+    name: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Only the five known VITE_* keys, so the profile file can't set other env vars.
+      - name: Load frontend build args
+        run: |
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            trimmed="${line#"${line%%[![:space:]]*}"}"
+            case "$trimmed" in ''|'#'*) continue ;; esac
+            case "$line" in
+              *=*) ;;
+              *) echo "::error::Not a KEY=value line in docker-build.staging.env: $line"; exit 1 ;;
+            esac
+            key="${line%%=*}"
+            value="${line#*=}"
+            case "$key" in
+              VITE_APP_NAME|VITE_REVERB_APP_KEY|VITE_REVERB_HOST|VITE_REVERB_PORT|VITE_REVERB_SCHEME)
+                printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV" ;;
+              *) echo "::error::Unexpected key in docker-build.staging.env: $key"; exit 1 ;;
+            esac
+          done < .github/docker-build.staging.env
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build app image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: app_staging
+          load: true
+          push: false
+          tags: hawki:pr
+          build-args: |
+            DOCKER_UID=33
+            DOCKER_GID=33
+            CACHEBUST=${{ github.sha }}
+            GIT_COMMIT=${{ github.sha }}
+            GIT_REF=${{ github.head_ref || github.ref_name }}
+            VITE_APP_NAME=${{ env.VITE_APP_NAME }}
+            VITE_REVERB_APP_KEY=${{ env.VITE_REVERB_APP_KEY }}
+            VITE_REVERB_HOST=${{ env.VITE_REVERB_HOST }}
+            VITE_REVERB_PORT=${{ env.VITE_REVERB_PORT }}
+            VITE_REVERB_SCHEME=${{ env.VITE_REVERB_SCHEME }}
+          cache-from: type=gha,scope=pr-checks
+          cache-to: type=gha,scope=pr-checks,mode=max
+
+      - name: Smoke test image
+        run: |
+          set -euo pipefail
+          run() {
+            docker run --rm --entrypoint "$1" -e APP_KEY="$APP_KEY" -e LOG_CHANNEL=stderr \
+              -e CACHE_STORE=array -e SESSION_DRIVER=array hawki:pr "${@:2}"
+          }
+          export APP_KEY="base64:$(openssl rand -base64 32)"
+
+          run php -v
+          run php -r '
+            $missing = [];
+            foreach (["apcu","bcmath","bz2","exif","gd","intl","ldap","pcntl","pdo_mysql","redis","xmlrpc","zip"] as $e) {
+              if (!extension_loaded($e)) $missing[] = $e;
+            }
+            if (!function_exists("opcache_get_status")) $missing[] = "opcache";
+            if ($missing) { fwrite(STDERR, "Missing PHP extensions: ".implode(", ", $missing)."\n"); exit(1); }
+            echo "All PHP extensions loaded\n";'
+          run php-fpm -t
+          run test -f /var/www/html/public/build/manifest.json
+          run sh -c 'php artisan about --only=environment \
+            && php artisan config:cache \
+            && php artisan route:cache \
+            && php artisan route:list --json > /dev/null \
+            && php artisan view:cache \
+            && php artisan event:cache'
+
+  # Sidecar images: build and wait for /health.
+  sidecar:
+    name: sidecar (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: page-render
+            port: 80
+          - service: realtime-bridge
+            port: 8089
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build ${{ matrix.service }}
+        uses: docker/build-push-action@v6
+        with:
+          context: _docker/${{ matrix.service }}
+          load: true
+          push: false
+          tags: hawki-${{ matrix.service }}:pr
+          cache-from: type=gha,scope=pr-checks-${{ matrix.service }}
+          cache-to: type=gha,scope=pr-checks-${{ matrix.service }},mode=max
+
+      - name: Smoke test /health
+        run: |
+          docker run -d --name sidecar -p 18080:${{ matrix.port }} hawki-${{ matrix.service }}:pr
+          deadline=$((SECONDS + 60))
+          while :; do
+            left=$((deadline - SECONDS)); [ "$left" -gt 0 ] || break
+            if code=$(curl -s -o /dev/null -w '%{http_code}' --max-time $(( left < 3 ? left : 3 )) \
+                 http://127.0.0.1:18080/health) && [ "$code" = "200" ]; then
+              echo "/health -> 200"; exit 0
+            fi
+            left=$((deadline - SECONDS)); [ "$left" -gt 0 ] || break
+            sleep $(( left < 2 ? left : 2 ))
+          done
+          echo "::error::${{ matrix.service }} did not answer /health within 60s"
+          docker logs sidecar
+          exit 1
