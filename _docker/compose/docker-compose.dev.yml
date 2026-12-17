@@ -214,7 +214,7 @@ services:
     # ====================================================
     nginx:
         container_name: ${PROJECT_NAME}-nginx
-        image: nginx:1.30.7-alpine
+        image: nginx:1.30.9-alpine
         volumes:
             - ../certs:/etc/nginx/certs
             - ../nginx/nginx.default.conf:/etc/nginx/nginx.conf:ro
@@ -406,12 +406,13 @@ services:
     # a different Redis major on the next pull.
     redis:
         container_name: ${PROJECT_NAME}-redis
-        image: redis:8.10.1
+        image: redis:8.10.5
         restart: always
         env_file:
             - ../env/.env
         volumes:
-            - redis_data:/root/redis
+            # The image stores its files in /data; queued mails live there.
+            - redis_data:/data
         environment:
             REDIS_PASSWORD: ${REDIS_PASSWORD:-password}
             REDIS_PORT: ${REDIS_PORT:-6379}
@@ -422,10 +423,12 @@ services:
         # with REDIS_PASSWORD from .env. `$$VAR` is escaped so compose hands the
         # literal name to the container shell, which resolves it from the
         # environment above — the secret stays out of the rendered config.
+        # appendonly: a crash costs about the last second of writes instead of
+        # everything since the last snapshot (up to an hour).
         command:
             - sh
             - -c
-            - exec redis-server --requirepass "$$REDIS_PASSWORD" --databases "$${REDIS_DATABASES:-16}"
+            - exec redis-server --requirepass "$$REDIS_PASSWORD" --databases "$${REDIS_DATABASES:-16}" --appendonly yes
         healthcheck:
             test: [ "CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG" ]
             interval: 10s

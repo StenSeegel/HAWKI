@@ -81,7 +81,8 @@ class ChatDrawioRenderingTest extends TestCase
         // Production runs the staging profile; there is no prod profile anymore.
         foreach (['dev', 'staging'] as $profile) {
             $compose = file_get_contents(base_path("_docker/compose/docker-compose.{$profile}.yml"));
-            $this->assertStringContainsString('image: jgraph/drawio:28.2.5', $compose, $profile);
+            // Any pinned version: Dependabot raises it, a floating tag would change unnoticed.
+            $this->assertMatchesRegularExpression('~^\s*image: jgraph/drawio:\d+\.\d+\.\d+$~m', $compose, $profile);
             $this->assertStringContainsString('DRAWIO_SELF_CONTAINED=1', $compose, $profile);
 
             $nginx = file_get_contents(base_path("_docker/nginx/nginx.template.{$profile}"));

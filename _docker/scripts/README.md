@@ -16,7 +16,7 @@ Creates external Docker volumes for staging and production environments.
 **Volumes Created:**
 - **Staging:**
   - `hawki-staging_mysql_data` - MySQL database storage
-  - `hawki-staging_redis_data` - Redis cache storage
+  - `hawki-staging_redis_data` - Redis storage: queued jobs (mails, broadcasts) and cache
 
 - Production (ki-chat) runs the staging profile and therefore the same two volumes.
 
