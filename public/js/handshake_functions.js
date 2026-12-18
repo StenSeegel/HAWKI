@@ -71,7 +71,15 @@ function modalClick(btn){
 }
 
 let backupHash = '';
+// Set while checkPasskey uploads a backup. Overlapping runs (a double click or Enter
+// pressed twice) each make their own backup code, and the one shown could differ from
+// the one stored on the server.
+let checkPasskeyInFlight = false;
+
 async function checkPasskey(){
+    if (checkPasskeyInFlight) {
+        return;
+    }
 
     const msg = document.querySelector('#alert-message');
     const enteredPasskey = String(document.getElementById('passkey-input').dataset.realValue);
@@ -112,6 +120,15 @@ async function checkPasskey(){
         return;
     }
 
+    checkPasskeyInFlight = true;
+    try {
+        await savePasskeyWithBackup(enteredPasskey, msg);
+    } finally {
+        checkPasskeyInFlight = false;
+    }
+}
+
+async function savePasskeyWithBackup(enteredPasskey, msg){
     let serverVerified = false;
 
     try {
@@ -259,13 +276,31 @@ async function initializeRegistration(){
     });
 }
 
-async function onBackupCodeComplete(){
+// Set while registration is being completed, so a double click sends it only once.
+let completeRegistrationInFlight = false;
+
+async function onBackupCodeComplete(button){
+    if (completeRegistrationInFlight) {
+        return;
+    }
+    completeRegistrationInFlight = true;
+    if (button) {
+        button.disabled = true;
+    }
     // const confirmed = await openModal(ModalType.WARNING,
     //     'Speichere diese Datei an einem sicheren Ort. Damit können wir im Notfall deine Chats wieder herstellen.')
     // if (!confirmed) {
     //     return;
     // }
-    completeRegistration();
+    try {
+        await completeRegistration();
+        // Stay locked on success: the page is navigating away.
+    } catch (error) {
+        completeRegistrationInFlight = false;
+        if (button) {
+            button.disabled = false;
+        }
+    }
 }
 
 async function completeRegistration() {
