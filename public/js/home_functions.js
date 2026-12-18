@@ -230,6 +230,9 @@ function closeBurgerMenus(clickedBurgerMenu){
 function closeModal(closeBtn){
     const modal = closeBtn.closest('.modal');
     modal.style.display = 'none';
+    if (modal.id === 'file-viewer-modal' && typeof invalidateFilePreview === 'function') {
+        invalidateFilePreview();
+    }
 
 }
 
