@@ -133,6 +133,9 @@ async function autoGeneratePasskey(button){
         if (button) {
             button.disabled = false;
         }
+        if (typeof setOverlay === 'function') {
+            setOverlay(false, false);
+        }
         // Fallback only in handshake context
         if (typeof switchSlide === 'function') {
             const isHandshakeContext = window.location.pathname.includes('/handshake');

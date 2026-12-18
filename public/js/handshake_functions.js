@@ -121,10 +121,15 @@ async function checkPasskey(){
     }
 
     checkPasskeyInFlight = true;
+    let saved = false;
     try {
-        await savePasskeyWithBackup(enteredPasskey, msg);
+        saved = await savePasskeyWithBackup(enteredPasskey, msg);
     } finally {
-        checkPasskeyInFlight = false;
+        // Stay locked once the backup is stored: the backup code slide has no way back,
+        // and a second run would replace the code the user is shown.
+        if (!saved) {
+            checkPasskeyInFlight = false;
+        }
     }
 }
 
@@ -136,12 +141,12 @@ async function savePasskeyWithBackup(enteredPasskey, msg){
     } catch (error) {
         console.error('Error verifying passkey with server:', error);
         msg.innerText = "Error verifying passkey with server"
-        return;
+        return false;
     }
 
     if(!serverVerified){
         msg.innerText = "PassKey could not be verified by the server"
-        return;
+        return false;
     }
 
     // create backup hash
@@ -195,6 +200,7 @@ async function savePasskeyWithBackup(enteredPasskey, msg){
 
     // show backup hash
     switchSlide(6);
+    return true;
 }
 
 
@@ -296,9 +302,13 @@ async function onBackupCodeComplete(button){
         await completeRegistration();
         // Stay locked on success: the page is navigating away.
     } catch (error) {
+        console.error('Error completing registration:', error);
         completeRegistrationInFlight = false;
         if (button) {
             button.disabled = false;
+        }
+        if (typeof setOverlay === 'function') {
+            setOverlay(false, false);
         }
     }
 }
@@ -357,10 +367,11 @@ async function completeRegistration() {
         }
 
         const data = await response.json();
-        if (data.success) {
-            userInfo = data.userData;
-            window.location.href = data.redirectUri;
+        if (!data.success) {
+            throw new Error('Registration was not completed');
         }
+        userInfo = data.userData;
+        window.location.href = data.redirectUri;
 
     } catch (error) {
         console.error('Error completing registration:', error);
