@@ -77,6 +77,11 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
+          # Only the explicit rule below may set :latest. With the default
+          # latest=auto, the type=match tag adds :latest for every v* tag,
+          # release candidates included.
+          flavor: |
+            latest=false
           tags: |
             type=raw,value=staging,enable=${{ github.ref == 'refs/heads/staging' }}
             type=sha,prefix=staging-,enable=${{ github.ref == 'refs/heads/staging' }}
