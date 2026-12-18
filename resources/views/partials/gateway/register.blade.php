@@ -427,19 +427,21 @@
                 if (!response.ok) {
                     const errorData = await response.json();
                     console.error('Server Error:', errorData.error);
-                    return;
+                    throw new Error(`Server Error: ${errorData.error}`);
                 }
 
                 const jsonData = await response.json();
-                if (jsonData.success) {
-                    console.log('Registration successful, redirecting...');
-                    window.location.href = jsonData.redirectUri || '/chat';
-                } else {
+                if (!jsonData.success) {
                     console.error('Registration failed:', jsonData);
+                    throw new Error('Registration was not completed');
                 }
+                console.log('Registration successful, redirecting...');
+                window.location.href = jsonData.redirectUri || '/chat';
             } catch (error) {
                 console.error('Registration request failed:', error);
                 setOverlay(false, false);
+                // Let the caller unlock its button for a retry.
+                throw error;
             }
         };
     }
