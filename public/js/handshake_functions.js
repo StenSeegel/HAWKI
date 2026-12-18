@@ -125,9 +125,11 @@ async function checkPasskey(){
     try {
         saved = await savePasskeyWithBackup(enteredPasskey, msg);
     } finally {
-        // Stay locked once the backup is stored: the backup code slide has no way back,
-        // and a second run would replace the code the user is shown.
-        if (!saved) {
+        if (saved) {
+            // The input slide stays clickable while switchSlide(6) fades it out; keep
+            // the lock until that is over, so a second Save cannot replace the shown code.
+            setTimeout(() => { checkPasskeyInFlight = false; }, 1000);
+        } else {
             checkPasskeyInFlight = false;
         }
     }
@@ -303,12 +305,12 @@ async function onBackupCodeComplete(button){
         // Stay locked on success: the page is navigating away.
     } catch (error) {
         console.error('Error completing registration:', error);
+        if (typeof setOverlay === 'function') {
+            await setOverlay(false, false);
+        }
         completeRegistrationInFlight = false;
         if (button) {
             button.disabled = false;
-        }
-        if (typeof setOverlay === 'function') {
-            setOverlay(false, false);
         }
     }
 }

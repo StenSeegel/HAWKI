@@ -129,12 +129,12 @@ async function autoGeneratePasskey(button){
         // Stay locked on success: the page is navigating away.
     } catch (error) {
         console.error('Error in autoGeneratePasskey:', error);
+        if (typeof setOverlay === 'function') {
+            await setOverlay(false, false);
+        }
         autoGeneratePasskeyInFlight = false;
         if (button) {
             button.disabled = false;
-        }
-        if (typeof setOverlay === 'function') {
-            setOverlay(false, false);
         }
         // Fallback only in handshake context
         if (typeof switchSlide === 'function') {
