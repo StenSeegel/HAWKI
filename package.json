@@ -17,7 +17,7 @@
     "dependencies": {
         "cropperjs": "^2.1.0",
         "docx": "^9.5.1",
-        "docx-preview": "^0.3.7",
+        "docx-preview": "^0.4.1",
         "dompurify": "^3.5.1",
         "highlight.js": "^11.11.1",
         "jquery": "^3.7.1",

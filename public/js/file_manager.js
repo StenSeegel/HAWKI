@@ -214,8 +214,18 @@ async function downloadFile(uuid, category, filename) {
 
 //#region PREVIEW
 
+// Every preview request takes a new number; closing the viewer takes one too.
+// A request that is no longer the newest neither renders nor opens the modal,
+// so a slow file cannot replace a newer one or reopen a closed viewer.
+let filePreviewToken = 0;
+
+function invalidateFilePreview() {
+    filePreviewToken++;
+}
+
 async function previewFile(provider, fileData, category) {
     const indicator = provider.querySelector('.status-indicator');
+    const token = ++filePreviewToken;
 
     try {
         const url = await requestFileUrl(fileData.uuid, category);
@@ -226,6 +236,9 @@ async function previewFile(provider, fileData, category) {
 
         const response = await fetch(url);
         const blob = await response.blob();
+        if (token !== filePreviewToken) {
+            return { success: false, superseded: true };
+        }
 
         const type = checkFileFormat(fileData.mime, fileData.name);
 
@@ -234,7 +247,7 @@ async function previewFile(provider, fileData, category) {
                 await renderImage(blob);
                 break;
             case 'pdf':
-                await renderPdf(blob);
+                await renderPdf(blob, () => token === filePreviewToken);
                 break;
             case 'docx':
                 // docx-preview reads OOXML and nothing else: an .odt, .rtf or
@@ -249,6 +262,10 @@ async function previewFile(provider, fileData, category) {
                 // An .epub, an .eml, a spreadsheet: nothing in the browser
                 // renders it, so the modal offers the file itself.
                 renderFileStub(fileData, category);
+        }
+
+        if (token !== filePreviewToken) {
+            return { success: false, superseded: true };
         }
 
         const modal = document.querySelector('#file-viewer-modal');
@@ -302,16 +319,21 @@ function scrollToTop(){
     scrollContainer.scrollTop = 0;
 }
 
-async function renderPdf(blob) {
+// Pages are rendered into a detached element and only shown if this request
+// is still the newest one (isCurrent), so a slow PDF cannot write into the
+// preview of a file opened after it.
+async function renderPdf(blob, isCurrent = () => true) {
 
     const arrayBuffer = await blob.arrayBuffer();
 
     const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
 
-    const container = document.getElementById('file-preview-container');
-    container.innerHTML = ''; // Clear previous pages
+    const staging = document.createElement('div');
 
     for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        if (!isCurrent()) {
+            return;
+        }
         const pdfPage  = await pdf.getPage(pageNum);
         const viewport = pdfPage.getViewport({ scale: 1 });
 
@@ -352,18 +374,85 @@ async function renderPdf(blob) {
 
         // pageDiv.appendChild(textLayerDiv);
 
-        // ── Append to container ───────────────────────────────────────
-        container.appendChild(pageDiv);
+        staging.appendChild(pageDiv);
     }
 
+    if (!isCurrent()) {
+        return;
+    }
+    const container = document.getElementById('file-preview-container');
+    container.replaceChildren(...staging.childNodes);
 }
 
+// An uploaded .docx is untrusted: docx-preview copies parts of it into the
+// page (stylesheet values, hyperlink targets, embedded HTML). The preview
+// therefore lives in an iframe whose sandbox allows no scripts, so nothing
+// from the document can run or style HAWKI itself. allow-same-origin only
+// lets this page write into the frame; allow-popups lets external links open
+// in a new tab, outside the sandbox.
 async function renderDocx(blob){
     const container = document.getElementById('file-preview-container');
     container.innerHTML = '';
 
-    docxPreview.renderAsync(blob, container)
-        .then(x => console.log("docx: finished"));
+    const frame = document.createElement('iframe');
+    frame.className = 'docx-preview-frame';
+    frame.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    container.appendChild(frame);
+
+    // The policy keeps the document's CSS from loading anything over the
+    // network (a tracking pixel, a GET to a HAWKI route): images and fonts
+    // only come from the file itself, which docx-preview hands over as blob:
+    // URLs. "safe center" keeps a page wider than the frame scrollable to its
+    // left edge instead of cutting it off.
+    const doc = frame.contentDocument;
+    doc.open();
+    doc.write(
+        '<!DOCTYPE html><html><head><meta charset="utf-8">' +
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; ' +
+        'img-src blob: data:; font-src blob: data:; style-src \'unsafe-inline\'">' +
+        '<style>body{margin:0} body .docx-wrapper{align-items:safe center}</style>' +
+        '</head><body></body></html>'
+    );
+    doc.close();
+
+    // renderAsync empties both containers, so they are separate elements and
+    // the policy and styles in <head> stay. renderAltChunks is on by default
+    // and would add the document's own HTML.
+    const styles = doc.createElement('div');
+    const content = doc.createElement('div');
+    doc.body.append(styles, content);
+    await docxPreview.renderAsync(blob, content, styles, { renderAltChunks: false });
+    disarmDocxLinks(content);
+}
+
+// docx-preview copies hyperlink targets from the document unchecked. Keep
+// in-document anchors and external web and mail links; anything else, links
+// back into HAWKI included (a link to /logout would sign the user out), loses
+// its target.
+function disarmDocxLinks(root){
+    root.querySelectorAll('a[href]').forEach(link => {
+        const href = link.getAttribute('href').trim();
+        if (href.startsWith('#')) {
+            return;
+        }
+        let url = null;
+        try {
+            url = new URL(href, window.location.href);
+        } catch (e) {
+            // unparsable: treated as unsafe
+        }
+        const external = url && (
+            url.protocol === 'mailto:' ||
+            (['http:', 'https:'].includes(url.protocol) && url.origin !== window.location.origin)
+        );
+        if (external) {
+            link.setAttribute('target', '_blank');
+            link.setAttribute('rel', 'noopener noreferrer');
+        } else {
+            link.removeAttribute('href');
+        }
+    });
 }
 
 async function renderImage(blob){

@@ -357,14 +357,19 @@ async function openAttachmentDropDown(burgerBtn, attachment, fileData) {
     // Define handlers
     async function openHandler() {
         updateFileStatus(fileData.uuid, 'uploading');
-        if (activeModule === 'chat') {
-            await previewFile(attachment, fileData, 'conv');
+        try {
+            if (activeModule === 'chat') {
+                await previewFile(attachment, fileData, 'conv');
+            }
+            if (activeModule === 'groupchat') {
+                await previewFile(attachment, fileData, 'room');
+            }
+        } catch (err) {
+            // previewFile has logged it; a broken file must not leave the
+            // attachment spinning.
+        } finally {
+            updateFileStatus(fileData.uuid, 'finished');
         }
-        if (activeModule === 'groupchat') {
-            await previewFile(attachment, fileData, 'room');
-        }
-        updateFileStatus(fileData.uuid, 'finished');
-
     }
 
     async function downloadHandler() {

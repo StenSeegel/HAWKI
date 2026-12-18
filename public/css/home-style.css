@@ -169,6 +169,15 @@
     align-content: center;
 }
 
+/* Word preview: a sandboxed frame that scrolls on its own (see renderDocx). */
+#file-viewer-modal .docx-preview-frame {
+    display: block;
+    width: 100%;
+    height: calc(90vh - 5rem);
+    border: 0;
+    background: #fff;
+}
+
 #file-viewer-modal .image-preview {
     width: 100%;
     max-width: 100%;
