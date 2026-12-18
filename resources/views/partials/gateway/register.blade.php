@@ -128,7 +128,7 @@
                 </button>
             </div>
             <div class="nav-buttons">
-                <button class="btn-lg-fill" onclick="onBackupCodeComplete()">{{ $translation["Continue"] }}</button>
+                <button class="btn-lg-fill" onclick="onBackupCodeComplete(this)">{{ $translation["Continue"] }}</button>
             </div>
         </div>
 
@@ -142,7 +142,7 @@
                      </p>
                  </div>
                  <div class="nav-buttons">
-                     <button class="btn-lg-fill" onclick="autoGeneratePasskey()">{{ $translation["Reg_SL0_B"] }}</button>
+                     <button class="btn-lg-fill" onclick="autoGeneratePasskey(this)">{{ $translation["Reg_SL0_B"] }}</button>
                  </div>
          </div>
 
