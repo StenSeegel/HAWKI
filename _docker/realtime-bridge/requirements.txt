@@ -1,2 +1,2 @@
 aiohttp~=3.10
-aiortc~=1.9
+aiortc~=1.17
