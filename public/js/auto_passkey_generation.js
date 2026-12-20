@@ -39,14 +39,29 @@ async function generateRandomPasskey() {
     return generatedPasskey;
 }
 
+// Set while autoGeneratePasskey runs. Each run makes its own passkey and backup code,
+// so overlapping runs (a double click) leave the server backup and the passkey in
+// localStorage from different runs, and the backup code can no longer open the keychain.
+// var, not let: this file is included twice on the register page.
+var autoGeneratePasskeyInFlight = false;
+
 /**
  * Automatically generate a passkey in the background without user interaction
  * Used during registration process for system-generated method
  * 
+ * @param {HTMLButtonElement} [button] - The button that started it; disabled while it runs
  * @returns {Promise<void>}
  */
-async function autoGeneratePasskey(){
+async function autoGeneratePasskey(button){
     // This function generates the passkey in the background without user interaction
+    if (autoGeneratePasskeyInFlight) {
+        return;
+    }
+    autoGeneratePasskeyInFlight = true;
+    if (button) {
+        button.disabled = true;
+    }
+
     try {
         // Generate a cryptographically secure random passkey
         const generatedPasskey = await generateRandomPasskey();
@@ -105,14 +120,22 @@ async function autoGeneratePasskey(){
         
         // Complete registration directly - skip backup code slide
         if (typeof completeRegistration === 'function') {
-            completeRegistration();
+            await completeRegistration();
         } else {
             // For handshake context, go directly to chat
             window.location.href = '/chat';
         }
         
+        // Stay locked on success: the page is navigating away.
     } catch (error) {
         console.error('Error in autoGeneratePasskey:', error);
+        if (typeof setOverlay === 'function') {
+            await setOverlay(false, false);
+        }
+        autoGeneratePasskeyInFlight = false;
+        if (button) {
+            button.disabled = false;
+        }
         // Fallback only in handshake context
         if (typeof switchSlide === 'function') {
             const isHandshakeContext = window.location.pathname.includes('/handshake');
